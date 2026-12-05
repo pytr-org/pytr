@@ -374,6 +374,9 @@ class DL:
         if self.flat:
             doc_url_base = doc_url.split("?")[0]
             filename = doc_url_base.split("/")[-1]
+            # API paths end in a bare document id, without the .pdf of the older document URLs
+            if not filename.lower().endswith(".pdf"):
+                filename += ".pdf"
             filepath = self.output_path / filename
         else:
             subtitleText = doc.get("detail")
@@ -510,16 +513,16 @@ class DL:
                 self.log.fatal(str(e))
                 continue
 
+            # Only keep real PDFs, so a failed or empty response is retried on the next run
             if r.status_code != 200 or not r.content.startswith(b"%PDF"):
                 self.log.warning(
                     f"Could not download {future.filepath.name}: status {r.status_code}, "  # type: ignore[attr-defined]
                     f"{r.headers.get('Content-Type', 'no content type')}, {len(r.content)} bytes. Skipping..."
                 )
-                continue
-
-            future.filepath.parent.mkdir(parents=True, exist_ok=True)  # type: ignore[attr-defined]
-            with open(future.filepath, "wb") as f:  # type: ignore[attr-defined]
-                f.write(r.content)
+            else:
+                future.filepath.parent.mkdir(parents=True, exist_ok=True)  # type: ignore[attr-defined]
+                with open(future.filepath, "wb") as f:  # type: ignore[attr-defined]
+                    f.write(r.content)
             self.done += 1
             if self.done % 500 == 0:
                 self.log.info(f"Downloading: {self.done}/{len(self.doc_urls)}")
