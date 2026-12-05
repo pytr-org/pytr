@@ -293,6 +293,14 @@ test_data: list[dict] = [
             "Zinsen/2024-09-01 16_39 Abrechnung - Zinsen.pdf",
         ],
     },
+    {
+        "filename": "zinsen_authenticated_document.json",
+        # INTEREST_PAYOUT whose document payload is a dict with an API path
+        # (action type authenticatedBrowserModal) → still downloaded into Zinsen/; flat
+        "paths": [
+            "Zinsen/2026-09-01 02_15 Bescheinigung - Zinsen.pdf",
+        ],
+    },
     # --- Steuerkorrektur ---
     {
         "filename": "steuerkorrektur.json",
@@ -322,6 +330,8 @@ test_data: list[dict] = [
         "paths": [
             "Saveback/2024-07-02 13_53 Abrechnung - S&P 500 Information Tech USD (Acc) - Saveback.pdf",
             "Saveback/Kosteninformation/2024-07-02 13_53 Kosteninformation - S&P 500 Information Tech USD (Acc) - Saveback.pdf",
+            # Aktivierung has a dict payload with an API path (authenticatedBrowserModal)
+            "Saveback/Aktivierung/2024-07-02 13_53 Aktivierung - S&P 500 Information Tech USD (Acc) - Saveback.pdf",
         ],
     },
     {
@@ -330,6 +340,9 @@ test_data: list[dict] = [
         "paths": [
             "RoundUp/2024-06-10 13_52 Abrechnung - S&P 500 Information Tech USD (Acc) - Round up.pdf",
             "RoundUp/Kosteninformation/2024-06-10 13_52 Kosteninformation - S&P 500 Information Tech USD (Acc) - Round up.pdf",
+            # two Aktivierung documents with dict payloads; the second one gets a " - 1" suffix
+            "RoundUp/Aktivierung/2024-06-10 13_52 Aktivierung - S&P 500 Information Tech USD (Acc) - Round up.pdf",
+            "RoundUp/Aktivierung/2024-06-10 13_52 Aktivierung - S&P 500 Information Tech USD (Acc) - Round up - 1.pdf",
         ],
     },
     # --- Corporate actions ---
