@@ -312,20 +312,23 @@ class DL:
             if subfolder is None:
                 self.log.warning(f"no subfolder mapping for {eventdesc}")
 
+            # Newer documents carry a dict payload with an API path that is fetched with the
+            # logged-in web session (action type authenticatedBrowserModal). Dict payloads
+            # without a path (e.g. deeplinks into the app) are not downloadable.
+            docs = [
+                doc
+                for doc in section["data"]
+                if not isinstance(doc["action"]["payload"], dict) or "path" in doc["action"]["payload"]
+            ]
+
             doc_type_counts = {}
-            for doc in section["data"]:
-                if not isinstance(doc["action"]["payload"], dict):
-                    t = doc["title"].rsplit(" ")
-                    t = " ".join(t[:-1] if t[-1].isnumeric() else t)
-                    doc_type_counts[t] = doc_type_counts.get(t, 0) + 1
+            for doc in docs:
+                t = doc["title"].rsplit(" ")
+                t = " ".join(t[:-1] if t[-1].isnumeric() else t)
+                doc_type_counts[t] = doc_type_counts.get(t, 0) + 1
             doc_type_seen = {}
 
-            for idx, doc in enumerate(section["data"]):
-                if isinstance(doc["action"]["payload"], dict):
-                    # self.log.warning(
-                    #     f'Download of document with new API-Path URL "{doc["action"]["payload"]["path"]}" is not possible. (yet?)'
-                    # )
-                    continue
+            for idx, doc in enumerate(docs):
                 has_docs = True
                 timestamp_str = event["timestamp"]
                 if timestamp_str[-3] != ":":
@@ -366,11 +369,14 @@ class DL:
         """
         doc_url = doc["action"]["payload"]
         if isinstance(doc_url, dict):
-            doc_url = f"https://api.traderepublic.com/{doc_url['path']}"
+            doc_url = f"https://api.traderepublic.com/{doc_url['path'].lstrip('/')}"
 
         if self.flat:
             doc_url_base = doc_url.split("?")[0]
             filename = doc_url_base.split("/")[-1]
+            # API paths end in a bare document id, without the .pdf of the older document URLs
+            if not filename.lower().endswith(".pdf"):
+                filename += ".pdf"
             filepath = self.output_path / filename
         else:
             subtitleText = doc.get("detail")
@@ -507,9 +513,16 @@ class DL:
                 self.log.fatal(str(e))
                 continue
 
-            future.filepath.parent.mkdir(parents=True, exist_ok=True)  # type: ignore[attr-defined]
-            with open(future.filepath, "wb") as f:  # type: ignore[attr-defined]
-                f.write(r.content)
+            # Only keep real PDFs, so a failed or empty response is retried on the next run
+            if r.status_code != 200 or not r.content.startswith(b"%PDF"):
+                self.log.warning(
+                    f"Could not download {future.filepath.name}: status {r.status_code}, "  # type: ignore[attr-defined]
+                    f"{r.headers.get('Content-Type', 'no content type')}, {len(r.content)} bytes. Skipping..."
+                )
+            else:
+                future.filepath.parent.mkdir(parents=True, exist_ok=True)  # type: ignore[attr-defined]
+                with open(future.filepath, "wb") as f:  # type: ignore[attr-defined]
+                    f.write(r.content)
             self.done += 1
             if self.done % 500 == 0:
                 self.log.info(f"Downloading: {self.done}/{len(self.doc_urls)}")

@@ -7,9 +7,11 @@ No network or TR connection needed — DL is constructed without one.
 
 import json
 import logging
+from concurrent.futures import Future
 from pathlib import Path
 
 import pytest
+from requests import Response
 
 from pytr.dl import DL
 
@@ -293,6 +295,14 @@ test_data: list[dict] = [
             "Zinsen/2024-09-01 16_39 Abrechnung - Zinsen.pdf",
         ],
     },
+    {
+        "filename": "zinsen_authenticated_document.json",
+        # INTEREST_PAYOUT whose document payload is a dict with an API path
+        # (action type authenticatedBrowserModal) → still downloaded into Zinsen/; flat
+        "paths": [
+            "Zinsen/2026-09-01 02_15 Bescheinigung - Zinsen.pdf",
+        ],
+    },
     # --- Steuerkorrektur ---
     {
         "filename": "steuerkorrektur.json",
@@ -322,6 +332,8 @@ test_data: list[dict] = [
         "paths": [
             "Saveback/2024-07-02 13_53 Abrechnung - S&P 500 Information Tech USD (Acc) - Saveback.pdf",
             "Saveback/Kosteninformation/2024-07-02 13_53 Kosteninformation - S&P 500 Information Tech USD (Acc) - Saveback.pdf",
+            # Aktivierung has a dict payload with an API path (authenticatedBrowserModal)
+            "Saveback/Aktivierung/2024-07-02 13_53 Aktivierung - S&P 500 Information Tech USD (Acc) - Saveback.pdf",
         ],
     },
     {
@@ -330,6 +342,9 @@ test_data: list[dict] = [
         "paths": [
             "RoundUp/2024-06-10 13_52 Abrechnung - S&P 500 Information Tech USD (Acc) - Round up.pdf",
             "RoundUp/Kosteninformation/2024-06-10 13_52 Kosteninformation - S&P 500 Information Tech USD (Acc) - Round up.pdf",
+            # two Aktivierung documents with dict payloads; the second one gets a " - 1" suffix
+            "RoundUp/Aktivierung/2024-06-10 13_52 Aktivierung - S&P 500 Information Tech USD (Acc) - Round up.pdf",
+            "RoundUp/Aktivierung/2024-06-10 13_52 Aktivierung - S&P 500 Information Tech USD (Acc) - Round up - 1.pdf",
         ],
     },
     # --- Corporate actions ---
@@ -392,3 +407,44 @@ test_data: list[dict] = [
 @pytest.mark.parametrize("case", test_data, ids=[c["filename"] for c in test_data])
 def test_dl_paths(case, tmp_path):
     assert collect_paths(case["filename"], tmp_path) == case["paths"]
+
+
+def test_dl_paths_flat_api_path_gets_pdf_suffix(tmp_path):
+    """In flat mode the file name comes from the URL; an API path ends in a bare id, so .pdf is added."""
+    dl = make_dl(tmp_path)
+    dl.flat = True
+    with open(EVENTS_DIR / "zinsen_authenticated_document.json", encoding="utf-8") as f:
+        event = json.load(f)
+    dl.dl_callback(event)
+    assert [Path(p).relative_to(tmp_path).as_posix() for p in dl.filepaths] == [
+        "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9.pdf"
+    ]
+
+
+def _response(status_code: int, content: bytes) -> Future:
+    r = Response()
+    r.status_code = status_code
+    r._content = content
+    future: Future = Future()
+    future.set_result(r)
+    return future
+
+
+def test_work_responses_writes_only_pdfs(tmp_path):
+    """A non-200 or non-PDF response is not written, so the document is retried on the next run."""
+    dl = make_dl(tmp_path)
+    cases = {
+        "ok.pdf": _response(200, b"%PDF-1.7 test"),
+        "empty.pdf": _response(200, b""),
+        "json.pdf": _response(200, b'{"errors": []}'),
+        "forbidden.pdf": _response(403, b"%PDF-1.7 test"),
+    }
+    for name, future in cases.items():
+        future.filepath = tmp_path / name  # type: ignore[attr-defined]
+        dl.futures.append(future)
+        dl.doc_urls.append(name)
+
+    dl.work_responses()
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["ok.pdf"]
+    assert dl.done == len(cases)
